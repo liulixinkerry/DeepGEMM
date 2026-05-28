@@ -6,10 +6,10 @@ import torch
 import torch.distributed as dist
 from typing import Tuple
 
-import deep_gemm
-from deep_gemm.utils import per_token_cast_to_fp4, per_token_cast_to_fp8
-from deep_gemm.utils.dist import dist_print, init_dist, uneven_all_gather
-from deep_gemm.testing import bench_kineto
+import deep_gemm_official
+from deep_gemm_official.utils import per_token_cast_to_fp4, per_token_cast_to_fp8
+from deep_gemm_official.utils.dist import dist_print, init_dist, uneven_all_gather
+from deep_gemm_official.testing import bench_kineto
 
 
 def import_baseline():
@@ -50,7 +50,7 @@ def test(local_rank: int, num_local_ranks: int, args: argparse.Namespace):
     assert num_tokens <= num_max_tokens_per_rank
 
     # Allocate symmetric memory
-    buffer = deep_gemm.get_symm_buffer_for_mega_moe(
+    buffer = deep_gemm_official.get_symm_buffer_for_mega_moe(
         group, num_experts,
         num_max_tokens_per_rank, num_topk,
         hidden, intermediate_hidden
@@ -93,12 +93,12 @@ def test(local_rank: int, num_local_ranks: int, args: argparse.Namespace):
             w_sf = torch.empty((num_groups, n, k // 32), device='cuda', dtype=torch.float)
             for i in range(num_groups):
                 w[i], w_sf[i] = per_token_cast_to_fp4(bf16_weights[i], use_ue8m0=True, gran_k=32)
-            w_sf = deep_gemm.transform_sf_into_required_layout(w_sf, n, k, (1, 32), num_groups)
+            w_sf = deep_gemm_official.transform_sf_into_required_layout(w_sf, n, k, (1, 32), num_groups)
             return w, w_sf
 
         l1_weights = cast_grouped_weights_to_fp4(l1_weights)
         l2_weights = cast_grouped_weights_to_fp4(l2_weights)
-        transformed_l1_weights, transformed_l2_weights = deep_gemm.transform_weights_for_mega_moe(l1_weights, l2_weights)
+        transformed_l1_weights, transformed_l2_weights = deep_gemm_official.transform_weights_for_mega_moe(l1_weights, l2_weights)
 
     # Run fused mega MoE
     # NOTES: copy x into buffer before each call because debug mode zeros the entire buffer
@@ -110,7 +110,7 @@ def test(local_rank: int, num_local_ranks: int, args: argparse.Namespace):
 
         y = torch.empty((num_tokens, hidden), dtype=torch.bfloat16, device='cuda')
         # noinspection PyTypeChecker
-        deep_gemm.fp8_fp4_mega_moe(
+        deep_gemm_official.fp8_fp4_mega_moe(
             y,
             transformed_l1_weights, transformed_l2_weights,
             buffer,
@@ -143,8 +143,8 @@ def test(local_rank: int, num_local_ranks: int, args: argparse.Namespace):
 
     # Non-overlapped baseline: EP dispatch + GEMM + EP combine
     deep_ep, tilelang_ops, tilelang_bench, is_legacy_loaded = import_baseline()
-    alignment = deep_gemm.get_theoretical_mk_alignment_for_contiguous_layout()
-    deep_gemm.set_mk_alignment_for_contiguous_layout(alignment)
+    alignment = deep_gemm_official.get_theoretical_mk_alignment_for_contiguous_layout()
+    deep_gemm_official.set_mk_alignment_for_contiguous_layout(alignment)
     ep_buffer = deep_ep.ElasticBuffer(
         group,
         num_max_tokens_per_rank=num_max_tokens_per_rank, hidden=hidden,
@@ -164,7 +164,7 @@ def test(local_rank: int, num_local_ranks: int, args: argparse.Namespace):
         )
         n = recv_x[0].size(0)
         l1_y = torch.empty((n, intermediate_hidden * 2), dtype=torch.bfloat16, device='cuda')
-        deep_gemm.m_grouped_fp8_fp4_gemm_nt_contiguous(
+        deep_gemm_official.m_grouped_fp8_fp4_gemm_nt_contiguous(
             recv_x, l1_weights, l1_y, handle.psum_num_recv_tokens_per_expert,
             use_psum_layout=True, recipe=(1, 1, 32))
         # noinspection PyCallingNonCallable
@@ -181,7 +181,7 @@ def test(local_rank: int, num_local_ranks: int, args: argparse.Namespace):
             fast_math=bool(args.fast_math)
         )
         l2_y = torch.empty((n, hidden), dtype=torch.bfloat16, device='cuda')
-        deep_gemm.m_grouped_fp8_fp4_gemm_nt_contiguous(
+        deep_gemm_official.m_grouped_fp8_fp4_gemm_nt_contiguous(
             l1_y, l2_weights, l2_y, handle.psum_num_recv_tokens_per_expert,
             use_psum_layout=True, recipe=(1, 1, 32))
         return ep_buffer.combine(l2_y, handle=handle)[0], cumulative_local_expert_recv_stats_baseline

@@ -1,7 +1,7 @@
 import torch
 import random
-from deep_gemm.testing import bench_kineto, count_bytes, get_arch_major
-from deep_gemm.utils import (
+from deep_gemm_official.testing import bench_kineto, count_bytes, get_arch_major
+from deep_gemm_official.utils import (
     align, ceil_div,
     per_token_cast_to_fp8, per_channel_cast_to_fp8,
     get_tma_aligned_size,

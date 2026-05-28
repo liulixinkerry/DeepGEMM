@@ -1,7 +1,7 @@
 import argparse
 import torch
 import torch.multiprocessing as mp
-import deep_gemm
+import deep_gemm_official
 
 
 def main(local_rank: int):

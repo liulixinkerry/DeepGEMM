@@ -1,4 +1,4 @@
-import deep_gemm
+import deep_gemm_official
 import tilelang
 import torch
 from math import gcd
@@ -163,7 +163,7 @@ def swiglu_apply_weight_to_fp8(
 ) -> tuple[torch.Tensor, torch.Tensor] | tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
     assert fmt == "e4m3"
     if num_sms is None:
-        num_sms = deep_gemm.get_num_sms()
+        num_sms = deep_gemm_official.get_num_sms()
 
     num_tokens, hidden_size = x.shape
     assert hidden_size % (2 * num_per_channels) == 0

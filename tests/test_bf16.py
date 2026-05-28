@@ -3,8 +3,8 @@ import numpy as np
 import random
 import torch
 
-import deep_gemm
-from deep_gemm.testing import (
+import deep_gemm_official
+from deep_gemm_official.testing import (
     bench_kineto,
     calc_diff, count_bytes
 )
@@ -32,14 +32,14 @@ def test_gemm() -> None:
                 a = a if major_a.is_k_major() else a.T
                 b = b if major_b.is_k_major() else b.T
                 assert a.is_contiguous() and b.is_contiguous()
-            getattr(deep_gemm, func_name)(a, b, d, c=c)
+            getattr(deep_gemm_official, func_name)(a, b, d, c=c)
             diff = calc_diff(d, ref_d)
             assert diff < 1e-5, (f'{m=}, {n=}, {k=}, {major_opt=}, {accumulate=}, {out_dtype=}, '
                                    f'{diff:.5f}, alias={test_alias}')
         a, b, c, d, ref_d = generate_normal(m, n, k, major_a, major_b, accumulate, out_dtype, kernel_type, use_bf16=True)
 
-        t = bench_kineto(lambda: deep_gemm.bf16_gemm_nt(a, b, d, c=c), 'bf16_gemm', suppress_kineto_output=True)
-        cublas_t, split_k_t = bench_kineto(lambda: deep_gemm.cublaslt_gemm_nt(a, b, d, c=c), ('nvjet', 'reduce'), suppress_kineto_output=True)
+        t = bench_kineto(lambda: deep_gemm_official.bf16_gemm_nt(a, b, d, c=c), 'bf16_gemm', suppress_kineto_output=True)
+        cublas_t, split_k_t = bench_kineto(lambda: deep_gemm_official.cublaslt_gemm_nt(a, b, d, c=c), ('nvjet', 'reduce'), suppress_kineto_output=True)
         print(f' > Perf (m={m:6}, n={n:6}, k={k:6}, layout={major_opt}, {out_opt}, {acc_opt}): '
               f'{t * 1e6:7.1f} us | '
               f'{2 * m * n * k / t / 1e12:4.0f} TFLOPS | '
@@ -58,8 +58,8 @@ def test_m_grouped_gemm_contiguous() -> None:
         major_opt += 'T' if major_b.is_k_major() else 'N'
 
         # Select best alignment
-        alignment = deep_gemm.get_theoretical_mk_alignment_for_contiguous_layout()
-        deep_gemm.set_mk_alignment_for_contiguous_layout(alignment)
+        alignment = deep_gemm_official.get_theoretical_mk_alignment_for_contiguous_layout()
+        deep_gemm_official.set_mk_alignment_for_contiguous_layout(alignment)
 
         for test_alias in (False, True):
             m, a, b, grouped_layout, d, ref_d = generate_m_grouped_contiguous(num_groups, expected_m_per_group, n, k, major_a, major_b,
@@ -69,7 +69,7 @@ def test_m_grouped_gemm_contiguous() -> None:
                 assert major_a.is_k_major()
                 b = b if major_b.is_k_major() else b.mT
                 assert a[0].is_contiguous() and b[0].is_contiguous()
-            getattr(deep_gemm, func_name)(a, b, d, grouped_layout, use_psum_layout=use_psum_layout)
+            getattr(deep_gemm_official, func_name)(a, b, d, grouped_layout, use_psum_layout=use_psum_layout)
             if use_psum_layout:
                 for j in range(num_groups):
                     start = 0 if j == 0 else align(grouped_layout[j - 1], get_mk_alignment_for_contiguous_layout())
@@ -84,7 +84,7 @@ def test_m_grouped_gemm_contiguous() -> None:
 
         # noinspection PyShadowingNames
         def test_func():
-            deep_gemm.m_grouped_bf16_gemm_nt_contiguous(a, b, d, grouped_layout, use_psum_layout=use_psum_layout)
+            deep_gemm_official.m_grouped_bf16_gemm_nt_contiguous(a, b, d, grouped_layout, use_psum_layout=use_psum_layout)
 
         t = bench_kineto(test_func, 'bf16_gemm', suppress_kineto_output=True)
         print(f' > Perf ({num_groups=}, m={m:5}, n={n:5}, k={k:5}, layout={major_opt}, psum={use_psum_layout}): '
@@ -104,8 +104,8 @@ def test_m_grouped_gemm_masked() -> None:
         sum_ops, sum_bytes = 0, 0
 
         # Select best alignment
-        alignment = deep_gemm.get_theoretical_mk_alignment_for_contiguous_layout(int(expected_m_per_group * 1.2))
-        deep_gemm.set_mk_alignment_for_contiguous_layout(alignment)
+        alignment = deep_gemm_official.get_theoretical_mk_alignment_for_contiguous_layout(int(expected_m_per_group * 1.2))
+        deep_gemm_official.set_mk_alignment_for_contiguous_layout(alignment)
 
         for i in range(num_tests):
             a, b, masked_m, psum_m, d, ref_d = generate_m_grouped_masked(num_groups, max_m, expected_m_per_group, n, k,
@@ -117,10 +117,10 @@ def test_m_grouped_gemm_masked() -> None:
             # noinspection PyShadowingNames
             def test_func():
                 if use_psum_layout:
-                    deep_gemm.m_grouped_bf16_gemm_nt_contiguous(a_psum, b, d_psum, psum_m,
+                    deep_gemm_official.m_grouped_bf16_gemm_nt_contiguous(a_psum, b, d_psum, psum_m,
                                                                 use_psum_layout=True, expected_m_for_psum_layout=expected_m_per_group)
                 else:
-                    deep_gemm.m_grouped_bf16_gemm_nt_masked(a, b, d, masked_m, expected_m_per_group)
+                    deep_gemm_official.m_grouped_bf16_gemm_nt_masked(a, b, d, masked_m, expected_m_per_group)
 
             test_func()
             for j in range(num_groups):
@@ -155,7 +155,7 @@ def test_k_grouped_gemm_contiguous() -> None:
     print('Testing k-grouped contiguous GEMM:')
     
     # TODO: Support arbitrary alignment
-    deep_gemm.set_mk_alignment_for_contiguous_layout(128)
+    deep_gemm_official.set_mk_alignment_for_contiguous_layout(128)
 
     for num_groups, m, n, major_a, major_b, ks, expected_k_per_group in enumerate_k_grouped_contiguous(torch.bfloat16):
         for test_empty_groups in (False, True):
@@ -164,7 +164,7 @@ def test_k_grouped_gemm_contiguous() -> None:
                 new_ks[random.randint(0, num_groups - 1)] = 0
             k, a, b, c, d, ref_d = generate_k_grouped_contiguous(num_groups, m, n, major_a, major_b, new_ks, use_bf16=True)
             new_ks_tensor = torch.tensor(new_ks, dtype=torch.int, device='cuda')
-            deep_gemm.k_grouped_bf16_gemm_tn_contiguous(a, b, d, new_ks, new_ks_tensor, c)
+            deep_gemm_official.k_grouped_bf16_gemm_tn_contiguous(a, b, d, new_ks, new_ks_tensor, c)
 
             diff = calc_diff(d, ref_d)
             assert diff < 1e-5, f'{m=}, {n=}, {k=}, {ks=}, {diff:.7f}'
@@ -175,7 +175,7 @@ def test_k_grouped_gemm_contiguous() -> None:
 
         # noinspection PyShadowingNames
         def test_func():
-            deep_gemm.k_grouped_bf16_gemm_tn_contiguous(a, b, d, ks, ks_tensor, c)
+            deep_gemm_official.k_grouped_bf16_gemm_tn_contiguous(a, b, d, ks, ks_tensor, c)
 
         t = bench_kineto(test_func, 'bf16_gemm', suppress_kineto_output=True)
         print(f' > Perf ({num_groups=:2}, m={m:5}, n={n:5}, k={k:5}): '
@@ -194,11 +194,11 @@ def test_cublaslt_gemm() -> None:
         acc_opt    = f'acc={int(accumulate)}'
 
         a, b, c, d, ref_d = generate_normal(m, n, k, major_a, major_b, accumulate, out_dtype, kernel_type, use_bf16=True)
-        deep_gemm.cublaslt_gemm_nt(a, b, d, c=c)
+        deep_gemm_official.cublaslt_gemm_nt(a, b, d, c=c)
         diff = calc_diff(d, ref_d)
         assert diff < 6e-7, f'{diff=}, ({m=}, {n=}, {k=}, {major_opt=}, {accumulate=}, {out_dtype=})'
 
-        t_nvjet, t_gemv, t_gemm = bench_kineto(lambda: deep_gemm.cublaslt_gemm_nt(a, b, d, c=c), ('nvjet', 'gemv', 'gemm'), suppress_kineto_output=True)
+        t_nvjet, t_gemv, t_gemm = bench_kineto(lambda: deep_gemm_official.cublaslt_gemm_nt(a, b, d, c=c), ('nvjet', 'gemv', 'gemm'), suppress_kineto_output=True)
         t = t_nvjet + t_gemv + t_gemm
         print(f' > Perf (m={m:6}, n={n:6}, k={k:6}, layout={major_opt}, {out_opt}, {acc_opt}): '
               f'{t * 1e6:5.0f} us | '
@@ -212,7 +212,7 @@ if __name__ == '__main__':
     random.seed(0)
 
     print('Library path:')
-    print(f' > {deep_gemm.__path__}\n')
+    print(f' > {deep_gemm_official.__path__}\n')
 
     if get_arch_major() >= 9:
         test_gemm()

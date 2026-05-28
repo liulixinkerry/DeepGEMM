@@ -3,8 +3,8 @@ import numpy as np
 import random
 import torch
 
-import deep_gemm
-from deep_gemm.testing import (
+import deep_gemm_official
+from deep_gemm_official.testing import (
     bench_kineto,
     calc_diff, count_bytes,
     ignore_env, get_arch_major
@@ -38,15 +38,15 @@ def test_gemm() -> None:
                 a = a if major_a.is_k_major() else (a[0].T, a[1].T)
                 b = b if major_b.is_k_major() else (b[0].T, b[1].T)
                 assert a[0].is_contiguous() and b[0].is_contiguous()
-            getattr(deep_gemm, func_name)(a, b, d, c=c, disable_ue8m0_cast=disable_ue8m0_cast, recipe=recipe, recipe_a=recipe_a, recipe_b=recipe_b)
+            getattr(deep_gemm_official, func_name)(a, b, d, c=c, disable_ue8m0_cast=disable_ue8m0_cast, recipe=recipe, recipe_a=recipe_a, recipe_b=recipe_b)
             diff = calc_diff(d, ref_d)
             assert diff < quant_config.max_diff(), (f'{m=}, {n=}, {k=}, {kernel_opt}, {major_opt=}, {accumulate=}, {out_dtype=}, '
                                                     f'{diff:.5f}, alias={test_alias}')
 
         a, b, c, d, ref_d = generate_normal(m, n, k, major_a, major_b, accumulate, out_dtype, kernel_type, use_ue8m0=use_ue8m0, quant_config=quant_config)
-        t = bench_kineto(lambda: deep_gemm.fp8_fp4_gemm_nt(a, b, d, c=c, disable_ue8m0_cast=disable_ue8m0_cast, recipe=recipe, recipe_a=recipe_a, recipe_b=recipe_b),
+        t = bench_kineto(lambda: deep_gemm_official.fp8_fp4_gemm_nt(a, b, d, c=c, disable_ue8m0_cast=disable_ue8m0_cast, recipe=recipe, recipe_a=recipe_a, recipe_b=recipe_b),
                          'gemm_', suppress_kineto_output=True)
-        cublas_t, split_k_t = bench_kineto(lambda: deep_gemm.cublaslt_gemm_nt(a[0], b[0], d, c=c), ('nvjet', 'reduce'), suppress_kineto_output=True) \
+        cublas_t, split_k_t = bench_kineto(lambda: deep_gemm_official.cublaslt_gemm_nt(a[0], b[0], d, c=c), ('nvjet', 'reduce'), suppress_kineto_output=True) \
                               if not quant_config.is_fp4_a and not quant_config.is_fp4_b else (0, 0)
         print(f' > Perf (m={m:6}, n={n:6}, k={k:6}, {kernel_opt}, layout={major_opt}, {out_opt}, {acc_opt}): '
               f'{t * 1e6:6.1f} us | {2 * m * n * k / t / 1e12:4.0f} TFLOPS | '
@@ -69,8 +69,8 @@ def test_m_grouped_gemm_contiguous() -> None:
         recipe, recipe_a, recipe_b = quant_config.get_recipes()
 
         # Select best alignment
-        alignment = deep_gemm.get_theoretical_mk_alignment_for_contiguous_layout()
-        deep_gemm.set_mk_alignment_for_contiguous_layout(alignment)
+        alignment = deep_gemm_official.get_theoretical_mk_alignment_for_contiguous_layout()
+        deep_gemm_official.set_mk_alignment_for_contiguous_layout(alignment)
 
         for test_alias in (False, True):
             m, a, b, grouped_layout, d, ref_d = generate_m_grouped_contiguous(num_groups, expected_m_per_group, n, k, major_a, major_b,
@@ -81,7 +81,7 @@ def test_m_grouped_gemm_contiguous() -> None:
                 assert major_a.is_k_major()
                 b = b if major_b.is_k_major() else (b[0].mT, b[1].mT)
                 assert a[0].is_contiguous() and b[0].is_contiguous()
-            getattr(deep_gemm, func_name)(a, b, d, grouped_layout, disable_ue8m0_cast=disable_ue8m0_cast, use_psum_layout=use_psum_layout,
+            getattr(deep_gemm_official, func_name)(a, b, d, grouped_layout, disable_ue8m0_cast=disable_ue8m0_cast, use_psum_layout=use_psum_layout,
                                           recipe=recipe, recipe_a=recipe_a, recipe_b=recipe_b)
             if use_psum_layout:
                 for j in range(num_groups):
@@ -98,7 +98,7 @@ def test_m_grouped_gemm_contiguous() -> None:
 
         # noinspection PyShadowingNames
         def test_func():
-            deep_gemm.m_grouped_fp8_fp4_gemm_nt_contiguous(a, b, d, grouped_layout, disable_ue8m0_cast=disable_ue8m0_cast, use_psum_layout=use_psum_layout,
+            deep_gemm_official.m_grouped_fp8_fp4_gemm_nt_contiguous(a, b, d, grouped_layout, disable_ue8m0_cast=disable_ue8m0_cast, use_psum_layout=use_psum_layout,
                                                            recipe=recipe, recipe_a=recipe_a, recipe_b=recipe_b)
 
         t = bench_kineto(test_func, 'gemm_', suppress_kineto_output=True)
@@ -124,8 +124,8 @@ def test_m_grouped_gemm_masked() -> None:
         sum_ops, sum_bytes = 0, 0
 
         # Select best alignment
-        alignment = deep_gemm.get_theoretical_mk_alignment_for_contiguous_layout(int(expected_m_per_group * 1.2))
-        deep_gemm.set_mk_alignment_for_contiguous_layout(alignment)
+        alignment = deep_gemm_official.get_theoretical_mk_alignment_for_contiguous_layout(int(expected_m_per_group * 1.2))
+        deep_gemm_official.set_mk_alignment_for_contiguous_layout(alignment)
 
         for i in range(num_tests):
             a, b, masked_m, psum_m, d, ref_d = generate_m_grouped_masked(num_groups, max_m, expected_m_per_group, n, k,
@@ -138,11 +138,11 @@ def test_m_grouped_gemm_masked() -> None:
             # noinspection PyShadowingNames
             def test_func():
                 if use_psum_layout:
-                    deep_gemm.m_grouped_fp8_fp4_gemm_nt_contiguous(a_psum, b, d_psum, psum_m, disable_ue8m0_cast=disable_ue8m0_cast,
+                    deep_gemm_official.m_grouped_fp8_fp4_gemm_nt_contiguous(a_psum, b, d_psum, psum_m, disable_ue8m0_cast=disable_ue8m0_cast,
                                                                    use_psum_layout=True, expected_m_for_psum_layout=int(expected_m_per_group * 1.2),
                                                                    recipe=recipe, recipe_a=recipe_a, recipe_b=recipe_b)
                 else:
-                    deep_gemm.m_grouped_fp8_fp4_gemm_nt_masked(a, b, d, masked_m, int(expected_m_per_group * 1.2), disable_ue8m0_cast=disable_ue8m0_cast,
+                    deep_gemm_official.m_grouped_fp8_fp4_gemm_nt_masked(a, b, d, masked_m, int(expected_m_per_group * 1.2), disable_ue8m0_cast=disable_ue8m0_cast,
                                                                recipe=recipe, recipe_a=recipe_a, recipe_b=recipe_b)
 
             test_func()
@@ -176,8 +176,8 @@ def test_m_grouped_gemm_masked() -> None:
 def test_k_grouped_gemm_contiguous() -> None:
     print('Testing k-grouped contiguous GEMM:')
 
-    k_grouped_fp8_gemm_contiguous = deep_gemm.k_grouped_fp8_gemm_nt_contiguous if get_arch_major() == 9 \
-                                    else deep_gemm.k_grouped_fp8_gemm_tn_contiguous
+    k_grouped_fp8_gemm_contiguous = deep_gemm_official.k_grouped_fp8_gemm_nt_contiguous if get_arch_major() == 9 \
+                                    else deep_gemm_official.k_grouped_fp8_gemm_tn_contiguous
     for num_groups, m, n, major_a, major_b, ks, expected_k_per_group, gran_k in enumerate_k_grouped_contiguous(torch.float8_e4m3fn):
         recipe = (1, 1, gran_k)
         use_ue8m0 = get_ue8m0_usage(KernelType.Kernel1D1D)
@@ -214,7 +214,7 @@ if __name__ == '__main__':
     random.seed(0)
 
     print('Library path:')
-    print(f' > {deep_gemm.__path__}\n')
+    print(f' > {deep_gemm_official.__path__}\n')
 
     test_gemm()
     test_m_grouped_gemm_contiguous()

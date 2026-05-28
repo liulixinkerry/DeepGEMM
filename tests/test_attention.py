@@ -3,14 +3,14 @@ import random
 import torch
 from typing import Tuple, List
 
-import deep_gemm
-from deep_gemm.testing import (
+import deep_gemm_official
+from deep_gemm_official.testing import (
     bench_kineto,
     calc_diff, count_bytes,
     ignore_env, get_arch_major,
     test_filter
 )
-from deep_gemm.utils import ceil_div, per_custom_dims_cast_to_fp8, per_token_cast_to_fp4, cast_back_from_fp4
+from deep_gemm_official.utils import ceil_div, per_custom_dims_cast_to_fp8, per_token_cast_to_fp4, cast_back_from_fp4
 
 from generators import get_arch_major, generate_normal, get_ue8m0_usage, get_kernel_types, reset_seed, MajorTypeAB
 
@@ -48,11 +48,11 @@ def test_gemm_skip_head_mid() -> None:
                 d = apply_skip_head_mid(d, head_splits)
                 ref_d = apply_skip_head_mid(ref_d, head_splits)
 
-                deep_gemm.fp8_gemm_nt_skip_head_mid(a, b, d, head_splits, disable_ue8m0_cast=disable_ue8m0_cast)
+                deep_gemm_official.fp8_gemm_nt_skip_head_mid(a, b, d, head_splits, disable_ue8m0_cast=disable_ue8m0_cast)
                 diff = calc_diff(d, ref_d)
                 assert diff < 0.001, f'{m=}, {n=}, {k=}, {kernel_opt}, {diff:.5f}'
 
-                t = bench_kineto(lambda: deep_gemm.fp8_gemm_nt_skip_head_mid(a, b, d, head_splits, disable_ue8m0_cast=disable_ue8m0_cast),
+                t = bench_kineto(lambda: deep_gemm_official.fp8_gemm_nt_skip_head_mid(a, b, d, head_splits, disable_ue8m0_cast=disable_ue8m0_cast),
                                  'gemm_', suppress_kineto_output=True)
                 print(f' > Perf (m={m:5}, n={n:5}, k={k:5}, {kernel_opt}): '
                       f'{t * 1e6:4.0f} us | '
@@ -158,7 +158,7 @@ def test_mqa_logits():
             kernel_kwargs['max_seqlen_k'] = max_seqlen_k
 
         # Run kernel
-        logits = deep_gemm.fp8_fp4_mqa_logits(**kernel_kwargs)
+        logits = deep_gemm_official.fp8_fp4_mqa_logits(**kernel_kwargs)
 
         # Post process for compressed logits
         if compressed_logits:
@@ -183,7 +183,7 @@ def test_mqa_logits():
 
         # Profiling
         tflops = 2 * ref_cost * num_heads * head_dim / 1e12
-        t, clean_t = bench_kineto(lambda: deep_gemm.fp8_fp4_mqa_logits(**kernel_kwargs), ('mqa_logits', 'clean_logits'))
+        t, clean_t = bench_kineto(lambda: deep_gemm_official.fp8_fp4_mqa_logits(**kernel_kwargs), ('mqa_logits', 'clean_logits'))
         clean_bytes = (seq_len * seq_len_kv - ref_cost) * 4 + count_bytes(ks, ke)
 
         print(f' > FP4={is_fp4}, BF16={logits_dtype == torch.bfloat16}, S={seq_len:4}, SKV={seq_len_kv:6}, H={num_heads:3}, D={head_dim:3}, CP={0 if disable_cp else 1}: '
@@ -348,11 +348,11 @@ def test_paged_mqa_logits():
         kernel_kwargs = dict(
             q=q_in, kv_cache=kv_in, weights=weights,
             context_lens=context_lens_nextn, block_table=block_table,
-            schedule_meta=deep_gemm.get_paged_mqa_logits_metadata(context_lens_nextn, block_kv, deep_gemm.get_num_sms(), indices=indices),
+            schedule_meta=deep_gemm_official.get_paged_mqa_logits_metadata(context_lens_nextn, block_kv, deep_gemm_official.get_num_sms(), indices=indices),
             max_context_len=max_model_len, clean_logits=clean_logits, logits_dtype=logits_dtype,
             indices=indices,
         )
-        logits = deep_gemm.fp8_fp4_paged_mqa_logits(**kernel_kwargs)
+        logits = deep_gemm_official.fp8_fp4_paged_mqa_logits(**kernel_kwargs)
 
         # Validation
         assert logits.dtype == logits_dtype
@@ -377,7 +377,7 @@ def test_paged_mqa_logits():
         kv_sum_lens = seq_sum_lens if is_varlen else sum_lens
         total_bytes = count_bytes(q, weights) + kv_sum_lens * kv_bytes_per_token + (sum_lens * next_n * logits_dtype.itemsize)
 
-        t, clean_t = bench_kineto(lambda: deep_gemm.fp8_fp4_paged_mqa_logits(**kernel_kwargs), ('paged_mqa_logits', 'clean_logits'))
+        t, clean_t = bench_kineto(lambda: deep_gemm_official.fp8_fp4_paged_mqa_logits(**kernel_kwargs), ('paged_mqa_logits', 'clean_logits'))
         print(f' > FP4={is_fp4}, BF16={logits_dtype == torch.bfloat16}, BLOCK_KV={block_kv}, BSZ={raw_batch_size:3}, NextN={raw_next_n:1}, H={num_heads:2}, D={head_dim:2}, L={avg_kv:6}: '
               f'{tflops_calc / t:4.0f} TFLOPS, {t * 1e6:3.0f} us, {total_bytes / t / 1e9:4.0f} GB/s', end='')
         if is_varlen:

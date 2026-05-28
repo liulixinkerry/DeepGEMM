@@ -5,7 +5,7 @@ import os
 import subprocess
 import sys
 
-import deep_gemm
+import deep_gemm_official
 
 
 # Single test template
@@ -57,7 +57,7 @@ if __name__ == '__main__':
     env['PYTORCH_NO_CUDA_MEMORY_CACHING'] = '1'
     env['TORCH_SHOW_CPP_STACKTRACES'] = '1'
 
-    print(f'Library path: {deep_gemm.__path__}')
+    print(f'Library path: {deep_gemm_official.__path__}')
     for module_name, func_name in funcs:
         for tool in tools:
             cmd = [

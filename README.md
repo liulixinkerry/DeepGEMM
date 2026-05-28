@@ -56,7 +56,7 @@ cat install.sh
 ./install.sh
 ```
 
-Then, import `deep_gemm` in your Python project, and enjoy!
+Then, import `deep_gemm_official` in your Python project, and enjoy!
 
 ## Interfaces
 
@@ -118,12 +118,12 @@ Mega MoE fuses and overlaps EP dispatch, linear 1 (FP8xFP4), SwiGLU, linear 2 (F
 ```python
 # Allocate symmetric memory buffer
 # NOTES: requires PyTorch >= 2.9
-buffer = deep_gemm.get_symm_buffer_for_mega_moe(
+buffer = deep_gemm_official.get_symm_buffer_for_mega_moe(
     group, num_experts, num_max_tokens_per_rank, num_topk, hidden, intermediate_hidden
 )
 
 # Transform weights (FP4 with UE8M0 SF) into the required layout
-transformed_l1, transformed_l2 = deep_gemm.transform_weights_for_mega_moe(l1_weights, l2_weights)
+transformed_l1, transformed_l2 = deep_gemm_official.transform_weights_for_mega_moe(l1_weights, l2_weights)
 
 # Copy inputs into the buffer before each call
 # You may fuse these into previous kernels
@@ -134,7 +134,7 @@ buffer.topk_weights[:num_tokens].copy_(topk_weights)
 
 # Run the fused mega MoE kernel
 y = torch.empty((num_tokens, hidden), dtype=torch.bfloat16, device='cuda')
-deep_gemm.fp8_fp4_mega_moe(y, transformed_l1, transformed_l2, buffer)
+deep_gemm_official.fp8_fp4_mega_moe(y, transformed_l1, transformed_l2, buffer)
 ```
 
 For the full example with multi-process setup and benchmarking, please refer to `tests/test_mega_moe.py`.
@@ -143,18 +143,18 @@ For the full example with multi-process setup and benchmarking, please refer to 
 
 The library provides some utility functions besides the above kernels:
 
-- `deep_gemm.set_num_sms` / `get_num_sms`: set/get the maximum SM count to use
-- `deep_gemm.set_tc_util` / `get_tc_util`: set/get an approximated tensor core utilization ratio
-- `deep_gemm.set_pdl` / `get_pdl`: enable/disable Programmatic Dependent Launch (PDL)
-- `deep_gemm.set_mk_alignment_for_contiguous_layout` / `get_mk_alignment_for_contiguous_layout`: set/get the group-level M/K alignment for contiguous layout
-- `deep_gemm.get_theoretical_mk_alignment_for_contiguous_layout`: get the theoretical minimum M/K alignment
-- `deep_gemm.set_ignore_compile_dims`: configure dimensions to ignore during JIT compilation
-- `deep_gemm.set_block_size_multiple_of`: constrain block sizes to be multiples of a given value
-- `deep_gemm.transform_sf_into_required_layout`: transform scaling factors into the required layout
-- `deep_gemm.get_tma_aligned_size`: get the required TMA alignment size
-- `deep_gemm.get_mn_major_tma_aligned_tensor`: get a MN-major TMA-aligned tensor
-- `deep_gemm.get_mn_major_tma_aligned_packed_ue8m0_tensor`: get a MN-major TMA-aligned tensor (with packing FP32 into UE8M0)
-- `deep_gemm.get_k_grouped_mn_major_tma_aligned_packed_ue8m0_tensor`: K-grouped GEMM packing kernel
+- `deep_gemm_official.set_num_sms` / `get_num_sms`: set/get the maximum SM count to use
+- `deep_gemm_official.set_tc_util` / `get_tc_util`: set/get an approximated tensor core utilization ratio
+- `deep_gemm_official.set_pdl` / `get_pdl`: enable/disable Programmatic Dependent Launch (PDL)
+- `deep_gemm_official.set_mk_alignment_for_contiguous_layout` / `get_mk_alignment_for_contiguous_layout`: set/get the group-level M/K alignment for contiguous layout
+- `deep_gemm_official.get_theoretical_mk_alignment_for_contiguous_layout`: get the theoretical minimum M/K alignment
+- `deep_gemm_official.set_ignore_compile_dims`: configure dimensions to ignore during JIT compilation
+- `deep_gemm_official.set_block_size_multiple_of`: constrain block sizes to be multiples of a given value
+- `deep_gemm_official.transform_sf_into_required_layout`: transform scaling factors into the required layout
+- `deep_gemm_official.get_tma_aligned_size`: get the required TMA alignment size
+- `deep_gemm_official.get_mn_major_tma_aligned_tensor`: get a MN-major TMA-aligned tensor
+- `deep_gemm_official.get_mn_major_tma_aligned_packed_ue8m0_tensor`: get a MN-major TMA-aligned tensor (with packing FP32 into UE8M0)
+- `deep_gemm_official.get_k_grouped_mn_major_tma_aligned_packed_ue8m0_tensor`: K-grouped GEMM packing kernel
 
 The library also provides some environment variables, which may be useful:
 
